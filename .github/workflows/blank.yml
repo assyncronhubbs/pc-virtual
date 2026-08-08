@@ -1,0 +1,86 @@
+name: Windows Virtual PC
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  windows-pc:
+    runs-on: windows-latest
+    timeout-minutes: 350
+
+    steps:
+      - name: Install Tailscale
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ secrets.TS_AUDIENCE }}
+          tags: tag:ci
+
+      - name: Install VNC
+        shell: powershell
+        run: |
+          $url = "https://github.com/TigerVNC/tigervnc/releases/latest/download/tigervnc64-winvnc-1.15.0.exe"
+          Invoke-WebRequest $url -OutFile "$env:TEMP\vnc.exe"
+          Start-Process "$env:TEMP\vnc.exe" -ArgumentList "/S" -Wait
+
+      - name: Install Python
+        shell: powershell
+        run: |
+          winget install Python.Python.3.12 `
+            --accept-package-agreements `
+            --accept-source-agreements `
+            --silent
+
+      - name: Install noVNC
+        shell: powershell
+        run: |
+          git clone https://github.com/novnc/noVNC.git C:\noVNC
+          git clone https://github.com/novnc/websockify.git C:\noVNC\websockify
+
+      - name: Configure VNC
+        shell: powershell
+        run: |
+          New-NetFirewallRule `
+            -DisplayName "VNC Web" `
+            -Direction Inbound `
+            -Protocol TCP `
+            -LocalPort 6080 `
+            -Action Allow
+
+      - name: Start noVNC
+        shell: powershell
+        run: |
+          $python = (Get-Command python.exe).Source
+
+          Start-Process `
+            -FilePath $python `
+            -ArgumentList "C:\noVNC\websockify\websockify.py --web C:\noVNC 6080 localhost:5900" `
+            -WindowStyle Hidden
+
+      - name: Show Tailscale address
+        shell: powershell
+        run: |
+          Start-Sleep -Seconds 10
+
+          Write-Host "======================================"
+          Write-Host " WINDOWS VIRTUAL PC ONLINE"
+          Write-Host "======================================"
+
+          tailscale status
+          $ip = tailscale ip -4
+
+          Write-Host ""
+          Write-Host "Abra no navegador do iPhone:"
+          Write-Host "http://$ip:6080/vnc.html"
+          Write-Host ""
+
+      - name: Keep PC online
+        shell: powershell
+        run: |
+          while ($true) {
+            Start-Sleep -Seconds 60
+          }
